@@ -1,0 +1,13 @@
+{
+  "sources": ["default"],
+  "baseline": {"phrase_top10": 1, "title_top10": 1, "title_top1": 1},
+  "phrase": [
+    {"q": "\"violet rain gauge\"", "slug": "examples/cedar-observatory", "sources": ["default"]}
+  ],
+  "title": [
+    {"q": "Cedar Observatory", "slug": "examples/cedar-observatory", "sources": ["default"]}
+  ],
+  "questions": [
+    {"q": "Where is the violet rain gauge?", "expected": ["examples/cedar-observatory"]}
+  ]
+}

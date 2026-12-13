@@ -1,0 +1,13 @@
+polkit.addRule(function(action, subject) {
+    if (subject.user !== "brainlite" || action.id !== "org.freedesktop.systemd1.manage-units")
+        return;
+    var unit = action.lookup("unit");
+    var verb = action.lookup("verb");
+    if ((unit === "brainlite.service" || unit === "brainlite-worker.service") &&
+        (verb === "start" || verb === "stop" || verb === "restart"))
+        return polkit.Result.YES;
+    if ((unit === "brainlite-backup.service" || unit === "brainlite-doctor.service") &&
+        verb === "start")
+        return polkit.Result.YES;
+    return polkit.Result.NO;
+});

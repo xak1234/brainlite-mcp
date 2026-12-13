@@ -1,0 +1,17 @@
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.pyc
+*.env
+
+# Local verification inputs and operational records.
+docs/fixtures/
+retrieval_queries.json
+retrieval_queries_extended.json
+reports/
+
+# Python build products.
+build/
+dist/
+*.egg-info/

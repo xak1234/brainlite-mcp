@@ -1,0 +1,29 @@
+[Unit]
+Description=brainlite owner control panel
+Wants=brainlite-panel-journal.socket
+After=network.target brainlite-panel-journal.socket
+
+[Service]
+Type=exec
+User=brainlite
+Group=brainlite
+WorkingDirectory=/srv/brainlite/app
+EnvironmentFile=/etc/brainlite.env
+ExecStart=/srv/brainlite/venv/bin/brainlite panel
+Restart=on-failure
+RestartSec=2
+UMask=0077
+StandardOutput=journal
+StandardError=journal
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/srv/brainlite/repos /srv/brainlite/reports
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
+MemoryMax=1G
+
+[Install]
+WantedBy=multi-user.target

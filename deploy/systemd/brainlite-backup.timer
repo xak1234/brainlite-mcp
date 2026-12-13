@@ -1,0 +1,10 @@
+[Unit]
+Description=Nightly brainlite backup
+
+[Timer]
+OnCalendar=*-*-* 03:40:00
+Persistent=true
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

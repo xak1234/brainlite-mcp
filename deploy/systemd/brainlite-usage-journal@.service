@@ -1,0 +1,21 @@
+[Unit]
+Description=Read recent brainlite API usage for a metrics sample
+CollectMode=inactive-or-failed
+
+[Service]
+Type=exec
+DynamicUser=yes
+User=brainlite-journal
+SupplementaryGroups=systemd-journal
+StandardInput=null
+StandardOutput=socket
+StandardError=journal
+ExecStart=/srv/brainlite/libexec/brainlite-usage-journal
+RuntimeMaxSec=15
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+PrivateNetwork=true
+CapabilityBoundingSet=

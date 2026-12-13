@@ -1,0 +1,26 @@
+[Unit]
+Description=Record one brainlite metrics sample
+Wants=brainlite-usage-journal.socket
+After=brainlite-usage-journal.socket
+
+[Service]
+Type=oneshot
+User=brainlite
+Group=brainlite
+WorkingDirectory=/srv/brainlite/app
+EnvironmentFile=/etc/brainlite.env
+ExecStart=/srv/brainlite/venv/bin/brainlite panel sample
+TimeoutStartSec=90
+UMask=0027
+StandardOutput=journal
+StandardError=journal
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+CapabilityBoundingSet=
+ReadWritePaths=/srv/brainlite/metrics
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost

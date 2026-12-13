@@ -1,0 +1,19 @@
+[Unit]
+Description=Back up the brainlite database
+After=postgresql@17-main.service
+Wants=postgresql@17-main.service
+
+[Service]
+Type=oneshot
+User=brainlite
+Group=brainlite
+WorkingDirectory=/srv/brainlite/app
+EnvironmentFile=/etc/brainlite.env
+UMask=0077
+StandardOutput=journal
+StandardError=journal
+NoNewPrivileges=true
+ProtectSystem=strict
+PrivateTmp=true
+ExecStart=/srv/brainlite/venv/bin/brainlite backup
+ReadWritePaths=/srv/brainlite/backups

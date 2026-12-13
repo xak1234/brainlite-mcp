@@ -1,0 +1,32 @@
+[server]
+host = "127.0.0.1"
+port = 3005
+public_url = "https://brain.example.org"
+mode = "live"                     # "live" = reads and writes; "mirror" = read-only
+[panel]
+port = 3006
+[db]
+dsn = "postgresql:///brainlite?host=/var/run/postgresql"
+pool_min = 2
+pool_max = 10
+[storage]
+root = "/srv/brainlite"
+git_batch_seconds = 30
+git_batch_writes = 50
+[sources]
+ids = ["default"]
+default_write = "default"
+default_read = ["default"]
+[ai]
+base_url = "http://127.0.0.1:11434/v1"   # any OpenAI-compatible /v1/embeddings server, e.g. Ollama
+embed_model = "bge-m3"
+embed_dims = 1024
+embed_batch = 32
+[search]
+ef_search = 100
+cache_size = 2048
+[auth.client_read_sources]
+[backup]
+keep = 7
+[limits]
+min_free_gb = 10

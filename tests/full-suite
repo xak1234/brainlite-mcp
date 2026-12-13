@@ -1,0 +1,129 @@
+#!/bin/bash
+# Run as root on the installation host (see docs/operations.md#tests). Use --bench-writes for the isolated HTTP write benchmark.
+set -euo pipefail
+umask 077
+# The source and all disposable databases belong to the local peer-authenticated PostgreSQL 17 cluster.
+unset PGSERVICE PGSERVICEFILE PGHOSTADDR PGDATABASE PGUSER PGPASSWORD PGOPTIONS
+export PGHOST=/var/run/postgresql PGPORT=5432
+root=/srv/brainlite
+app=$root/app
+venv=$root/venv
+mode=${1:-full}
+[[ $EUID == 0 && $# -le 1 && ( $mode == full || $mode == --bench-writes ) ]] || {
+    echo "Usage: sudo /srv/brainlite/app/tests/full-suite [--bench-writes]" >&2; exit 2;
+}
+cd "$app"
+exec 9>"$root/.full-suite.lock"
+flock -n 9 || { echo "A test suite or isolated write benchmark is running." >&2; exit 1; }
+# Only the root-owned marker can authorize recovery of abandoned test state.
+marker="$root/.full-suite.pending"
+api=brainlite-suite-contract
+cases=brainlite-suite-pytest
+as_pg() { runuser -u postgres -- "$@"; }
+as_app() { runuser -u brainlite -- "$@"; }
+catalog() { as_pg psql -XAtq -v ON_ERROR_STOP=1 -d postgres -c "$1"; }
+cleanup() {
+    for unit in "$cases" "$api"; do
+        if systemctl is-active --quiet "$unit"; then systemctl stop "$unit"; fi
+    done
+    for kind in auth test; do
+        as_pg dropdb --force --if-exists "brainlite_s2$kind"
+        rm -rf --one-file-system -- "$root/stage2-$kind"
+    done
+    rm -f -- "$marker"
+}
+if [[ -e $marker ]]; then
+    [[ ! -L $marker && $(stat -c '%u:%a' "$marker") == 0:600 ]] || exit 1
+    echo "Removing abandoned test fixtures."
+    cleanup
+fi
+for kind in test auth; do
+    [[ ! -e "$root/stage2-$kind" && ! -L "$root/stage2-$kind" ]] || {
+        echo "Unowned test directory already exists: stage2-$kind" >&2; exit 1;
+    }
+done
+[[ -z $(catalog "SELECT datname FROM pg_database WHERE datname IN ('brainlite_s2test','brainlite_s2auth')") ]] || {
+    echo "Found an existing database outside the test lifecycle." >&2; exit 1;
+}
+# Budget for the logical archive, restored tables/indexes, repositories and WAL.
+size=$(catalog "SELECT pg_database_size('brainlite')")
+free=$(df -B1 --output=avail "$root" | tail -1)
+floor=$("$venv/bin/python" -c 'import tomllib;print(tomllib.load(open("/etc/brainlite.toml","rb"))["limits"]["min_free_gb"]*1024**3)')
+(( free - 3 * size - 1024**3 >= floor )) || { echo "Insufficient free disk above the configured floor." >&2; exit 1; }
+touch "$marker"
+finish() {
+    status=$?
+    trap - EXIT INT TERM HUP
+    set -e
+    cleanup
+    exit "$status"
+}
+trap finish EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP
+create_empty() {
+    local kind=$1 db=brainlite_s2$1
+    install -d -o brainlite -g brainlite -m 0700 "$root/stage2-$kind"
+    as_pg createdb -O brainlite "$db"
+    as_pg psql -Xq -v ON_ERROR_STOP=1 -d "$db" -c 'CREATE EXTENSION vector; CREATE EXTENSION pg_trgm; CREATE EXTENSION pg_prewarm;'
+}
+
+echo "Cloning brainlite at an online, consistent snapshot."
+create_empty test
+archive="$root/stage2-test/archive"
+# pg_dump excludes production credentials and transient job/heartbeat state from the clone.
+exclude=()
+for table in api_tokens oauth_clients oauth_tokens oauth_codes oauth_pending login_failures jobs writes; do
+    exclude+=("--exclude-table-data=public.$table")
+done
+as_app pg_dump -Fd -Z1 -j2 --no-owner --no-acl "${exclude[@]}" -f "$archive" brainlite
+# Build HNSW indexes in each restore backend. Parallel index workers need large
+# shared-memory segments that may be unavailable on the shared mirror host.
+as_app env 'PGOPTIONS=-c maintenance_work_mem=256MB -c max_parallel_maintenance_workers=0' \
+    pg_restore --exit-on-error --no-comments --no-owner --no-acl -j2 -d brainlite_s2test "$archive"
+rm -rf --one-file-system -- "$archive"
+as_app psql -Xq -v ON_ERROR_STOP=1 -d brainlite_s2test -c "
+    DELETE FROM meta WHERE key <> 'schema_version';
+    INSERT INTO sources(id,name) VALUES('benchtmp','benchtmp');
+    CREATE INDEX chunks_emb_benchtmp ON chunks USING hnsw(embedding vector_cosine_ops)
+        WITH(m=16,ef_construction=64) WHERE source_id='benchtmp';
+    ANALYZE pages, chunks, facts, links, aliases, timeline_entries, extracted_turns, sources;"
+as_app "$venv/bin/python" tests/prepare_suite.py test
+unit_opts=(--collect -p User=brainlite -p Group=brainlite -p UMask=0077 -p "WorkingDirectory=$app"
+           -p IPAddressDeny=any -p IPAddressAllow=localhost)
+pytest_args=(-q --tb=short --disable-warnings)
+if [[ $mode == full ]]; then
+    create_empty auth
+    as_app psql -Xq -v ON_ERROR_STOP=1 -1 -d brainlite_s2auth -f migrations/001_init.sql \
+        -f migrations/002_title_lower.sql
+    as_app psql -Xq -v ON_ERROR_STOP=1 -d brainlite_s2auth -c \
+        "INSERT INTO sources(id,name) SELECT n,n FROM unnest(ARRAY['default','chatgpt','claude','crypt']) n"
+    as_app "$venv/bin/python" tests/prepare_suite.py auth
+    systemd-run --quiet --unit="$api" "${unit_opts[@]}" -E "BRAINLITE_CONFIG=$root/stage2-test/contract.toml" \
+        "$venv/bin/uvicorn" brainlite.app:app --host 127.0.0.1 --port 13006 --workers 1 --no-access-log --no-proxy-headers
+    ready=false
+    for _ in {1..40}; do
+        if curl -q -fsS --noproxy '*' --max-time 1 http://127.0.0.1:13006/health 2>/dev/null | grep -q '"mode":"live"'; then ready=true; break; fi
+        sleep .25
+    done
+    [[ $ready == true ]] || { echo "The isolated contract server did not start." >&2; exit 1; }
+    report="$root/reports/full-suite.xml"
+    min_cases=195
+else
+    report="$root/stage2-test/bench-writes.xml"
+    min_cases=1
+    pytest_args+=(tests/test_write_durability.py::test_write_path_latency)
+fi
+echo "Running tests. Follow journalctl -fu $cases for progress."
+systemd-run --quiet --wait --unit="$cases" "${unit_opts[@]}" \
+    -E BRAINLITE_STAGE2_CONTRACT=1 -E "BRAINLITE_CONFIG=$root/stage2-test/brainlite.toml" \
+    "$venv/bin/python" -m pytest "${pytest_args[@]}" --junitxml="$report"
+"$venv/bin/python" - "$report" "$min_cases" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+tests = list(ET.parse(sys.argv[1]).iter("testcase"))
+bad = sum(any(case.find(tag) is not None for tag in ("failure","error","skipped")) for case in tests)
+if bad or len(tests) < int(sys.argv[2]):
+    sys.exit(f"Incomplete suite: {len(tests)} cases and {bad} skipped or failed.")
+print(f"{len(tests)} passed, 0 skipped. Removing test fixtures.")
+PY

@@ -1,0 +1,12 @@
+[Unit]
+Description=Read projected brainlite API usage events
+StopWhenUnneeded=yes
+
+[Socket]
+ListenStream=/run/brainlite-usage-journal.sock
+SocketUser=root
+SocketGroup=brainlite
+SocketMode=0660
+Accept=yes
+MaxConnections=4
+RemoveOnStop=yes

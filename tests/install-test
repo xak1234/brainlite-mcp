@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""Release gate. Run as root on two fresh disposable Ubuntu 24.04 systems, one mode per system."""
+import argparse
+import json
+import os
+import pty
+import pwd
+import re
+import secrets
+import select
+import shlex
+import signal
+import stat
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+
+class EmbeddingServer(BaseHTTPRequestHandler):
+    def reply(self, data):
+        body = json.dumps(data).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        self.reply({"data": [{"id": "bge-m3"}]})
+
+    def do_POST(self):
+        request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.reply({"model": request["model"], "data": [{"index": n, "embedding": [1.0] * 1024}
+                   for n in range(len(request["input"]))]})
+
+    def log_message(self, *args):
+        pass
+
+
+def interactive(command, env):
+    pid, fd = pty.fork()
+    if not pid:
+        os.execvpe(command[0], command, env)
+    recent = b""
+    transcript = bytearray()
+    password = secrets.token_urlsafe(28).encode()
+    try:
+        deadline = time.monotonic() + 420
+        while time.monotonic() < deadline:
+            if not select.select([fd], [], [], 1)[0]:
+                continue
+            try:
+                data = os.read(fd, 8192)
+            except OSError:
+                break
+            if not data:
+                break
+            transcript.extend(data)
+            recent = (recent + data)[-1800:]
+            if any(prompt in recent for prompt in (b"New brainlite owner password: ", b"Confirm password: ")):
+                os.write(fd, password + b"\n")
+                recent = b""
+        else:
+            os.kill(pid, 15)
+            raise RuntimeError("Installer timed out")
+    finally:
+        os.close(fd)
+        _, status = os.waitpid(pid, 0)
+    if status:
+        # Strip the ephemeral test password even if a terminal erroneously echoed it.
+        tail = re.sub(rb"bl_[A-Za-z0-9_-]{40,}", b"[redacted]", recent.replace(password, b"[redacted]"))
+        raise RuntimeError("Installer failed: " + tail.decode(errors="replace"))
+    return transcript.decode(errors="replace").replace("\r", "")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=["system", "local"])
+    parser.add_argument("--user", default="tester")
+    parser.add_argument("--no-services", action="store_true", help="exercise local foreground startup")
+    a = parser.parse_args()
+    if a.no_services and a.mode != "local":
+        parser.error("--no-services is the local foreground gate")
+    if os.getuid() or not re.search(r'^VERSION_ID="24.04"$', Path("/etc/os-release").read_text(), re.M):
+        sys.exit("Use a clean disposable Ubuntu 24.04 guest with systemd and PostgreSQL 17.")
+    owner = pwd.getpwnam(a.user)
+    system = a.mode == "system"
+    root = Path("/srv/brainlite") if system else Path(owner.pw_dir) / "brainlite"
+    conf = Path("/etc/brainlite.toml") if system else root / "brainlite.toml"
+    def pg(*args):
+        return subprocess.check_output(["runuser","-u","postgres","--","psql","-XAtq","-v","ON_ERROR_STOP=1",*args],text=True).strip()
+    if root.exists() or conf.exists() or pg("-c","SELECT 1 FROM pg_database WHERE datname='brainlite'"):
+        sys.exit("Refusing to run against an existing installation.")
+    user = [] if system else ["runuser", "-u", a.user, "--"]
+    env = dict(os.environ, HOME=owner.pw_dir if not system else "/root", BRAINLITE_CONFIG=str(conf))
+    if not system:
+        env.update(XDG_RUNTIME_DIR=f"/run/user/{owner.pw_uid}",DBUS_SESSION_BUS_ADDRESS=f"unix:path=/run/user/{owner.pw_uid}/bus")
+        subprocess.run(["systemctl","start",f"user@{owner.pw_uid}.service"],check=True)
+        subprocess.run(["runuser","-u","postgres","--","createuser",a.user],check=True)
+        subprocess.run(["runuser","-u","postgres","--","createdb","-O",a.user,"brainlite"],check=True)
+        for ext in ("vector","pg_trgm","pg_prewarm"):
+            pg("-d","brainlite","-c",f"CREATE EXTENSION {ext}")
+    doc = Path("README.md").read_text().split("**" + ("System" if system else "Local") + " installation**",1)[1]
+    cmd = re.search(r"```sh\n(.+?)\n```",doc,re.S)[1]
+    server = ThreadingHTTPServer(("127.0.0.1",11434),EmbeddingServer)
+    threading.Thread(target=server.serve_forever,daemon=True).start()
+    def execute(*args):
+        return subprocess.check_output([*user,*map(str,args)],env=env,text=True)
+    if a.no_services:
+        cmd += " --no-services"
+    def install():
+        return interactive([*user,"bash","-c",cmd + " --token-name install-gate"],env)
+    def call(name, arguments, token):
+        body = {"jsonrpc":"2.0", "id":1, "method":"tools/call", "params":{"name":name,"arguments":arguments}}
+        headers = {"Content-Type":"application/json", "Accept":"application/json, text/event-stream",
+                   "MCP-Protocol-Version":"2025-06-18", "Authorization":"Bearer " + token}
+        req = urllib.request.Request("http://127.0.0.1:3005/mcp", json.dumps(body).encode(), headers)
+        with urllib.request.urlopen(req,timeout=10) as response:
+            lines = response.read().decode().splitlines()
+            if response.headers.get_content_type() == "text/event-stream":
+                lines = [line[5:] for line in lines if line.startswith("data:")][-1:]
+            result = json.loads("\n".join(lines))["result"]
+        assert not result.get("isError"), result["content"]
+        return json.loads(result["content"][0]["text"])
+    with server:
+        output = install()
+        cli = root/"venv/bin/brainlite"
+        appuser = ["runuser","-u","brainlite","--"] if system else user
+        def brain(*args):
+            return subprocess.check_output([*appuser,str(cli),*args],env=env,text=True)
+        token = conf.parent/"tokens/install-gate.token"
+        info = token.lstat()
+        assert stat.S_ISREG(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o600
+        assert info.st_uid == (pwd.getpwnam("brainlite").pw_uid if system else owner.pw_uid)
+        secret = token.read_text().strip()
+        assert secret and secret not in output and str(token) in output
+        subprocess.run([*appuser, cli.with_name("python"), "tests/test_doctor_credentials.py"], env=env, check=True)
+        copies = list((root/"backups").glob("*.dump"))
+        assert len(copies) == 1
+        checked = copies[0].stat().st_mtime_ns
+        if not system and not a.no_services:
+            linger = execute("loginctl", "show-user", a.user, "-p", "Linger").strip()
+            assert linger == "Linger=no" and "services stop at logout" in output
+            assert f"loginctl enable-linger {a.user}" in output
+        processes = []
+        try:
+            if a.no_services:
+                assert "To do: worker" in output and output.rstrip().endswith(
+                    "Run brainlite doctor once the API, worker and panel are running.")
+                commands = [line for line in output.splitlines() if line.startswith("BRAINLITE_CONFIG=")]
+                assert len(commands) == 3
+                for line in commands:
+                    assignment, *args = shlex.split(line)
+                    assert assignment == "BRAINLITE_CONFIG=" + str(conf)
+                    processes.append(subprocess.Popen([*user, *args], env=env, start_new_session=True))
+            deadline = time.monotonic() + 60
+            while True:
+                try:
+                    with urllib.request.urlopen("http://127.0.0.1:3006/panel/login", timeout=2) as response:
+                        assert response.status == 200
+                    with urllib.request.urlopen("http://127.0.0.1:3005/health", timeout=2):
+                        pass
+                    if pg("-d","brainlite","-c","SELECT 1 FROM meta WHERE key='worker_heartbeat'") == "1":
+                        break
+                except (OSError, TimeoutError):
+                    pass
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("API, panel or worker did not become ready")
+                time.sleep(0.5)
+            slug = "gate/known-item"
+            call("put_page", {"slug":slug, "content":"Cobalt sundial catalogue"}, secret)
+            hits = call("search", {"query":"cobalt sundial"}, secret)
+            assert any(row["slug"] == slug for row in hits)
+            assert sum(" ok " in s for s in brain("doctor").splitlines()) == 10
+        finally:
+            for proc in processes:
+                if proc.poll() is None:
+                    os.killpg(proc.pid, signal.SIGTERM)
+                proc.wait(timeout=15)
+        stable = [conf,conf.with_name("brainlite.env"),root/"repos/default/gate/known-item.md",token]
+        before = [p.read_bytes() for p in stable]
+        rerun = install()
+        assert secret not in rerun and "Create a first access token now?" not in rerun
+        assert before == [p.read_bytes() for p in stable] and conf.with_suffix(".toml.new").exists()
+        assert copies[0].stat().st_mtime_ns == checked
+        assert pg("-d","brainlite","-c","SELECT count(*) FROM api_tokens")=="1"
+        assert pg("-d","brainlite","-c","SELECT count(*) FROM pages")=="1"
+        execute("bash","-c",cmd+" --uninstall")
+        assert before == [p.read_bytes() for p in stable] and not (root/"venv").exists()
+        manager = ["systemctl", *(() if system else ("--user",))]
+        units = execute(*manager, "list-unit-files", "--no-legend")
+        assert not any(line.startswith("brainlite") for line in units.splitlines()), "An installed unit survived uninstall"
+        active = execute(*manager, "list-units", "--state=active,activating", "--no-legend", "brainlite*")
+        assert not active.strip(), "A running unit survived uninstall"
+        print(f"PASS {a.mode}{' --no-services' if a.no_services else ''}: doctor 10/10, write/search, panel login, upgrade, uninstall with data retained")
+
+
+if __name__=="__main__":
+    main()

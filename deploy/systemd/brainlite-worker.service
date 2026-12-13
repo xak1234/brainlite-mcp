@@ -1,0 +1,26 @@
+[Unit]
+Description=brainlite worker
+After=network.target postgresql@17-main.service
+Wants=postgresql@17-main.service
+
+[Service]
+Type=exec
+User=brainlite
+Group=brainlite
+WorkingDirectory=/srv/brainlite/app
+EnvironmentFile=/etc/brainlite.env
+UMask=0077
+StandardOutput=journal
+StandardError=journal
+NoNewPrivileges=true
+ProtectSystem=strict
+PrivateTmp=true
+ExecStart=/srv/brainlite/venv/bin/python -m brainlite.worker
+Restart=on-failure
+RestartSec=2
+Nice=10
+MemoryMax=1G
+ReadWritePaths=/srv/brainlite/repos
+
+[Install]
+WantedBy=multi-user.target

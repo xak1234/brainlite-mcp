@@ -1,0 +1,30 @@
+#!/bin/bash
+# Root-installed projection: expose only call time, public tool name, duration and outcome.
+set -euo pipefail
+manager=--system
+if [[ ${1-} == --user ]]; then manager=--user; fi
+/usr/bin/journalctl "$manager" --quiet --no-pager --since='17 minutes ago' -n 100001 -o cat -u brainlite.service |
+    /usr/bin/python3 -I -c '
+import json, math, re, sys
+from datetime import datetime
+for i, line in enumerate(sys.stdin.buffer):
+    if i >= 100000:
+        sys.exit(1)
+    try:
+        record = json.loads(line)
+    except (ValueError, UnicodeError):
+        continue
+    if isinstance(record, dict) and {"tool", "ts", "ok", "ms", "bytes_out", "error", "principal"} <= record.keys():
+        ts, tool, ms, ok = (record[k] for k in ("ts", "tool", "ms", "ok"))
+        if (not isinstance(tool, str) or not re.fullmatch(r"[a-z_]{1,32}", tool)
+                or type(ms) not in (int, float) or not math.isfinite(ms) or ms < 0 or type(ok) is not bool):
+            sys.exit(1)
+        try:
+            stamp = datetime.fromisoformat(ts)
+        except (TypeError, ValueError):
+            sys.exit(1)
+        if stamp.tzinfo is None:
+            sys.exit(1)
+        print(json.dumps([stamp.isoformat(), tool, ms, ok]))
+'
+echo END

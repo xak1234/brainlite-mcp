@@ -1,0 +1,26 @@
+[Unit]
+Description=Read recent brainlite journal warnings for one panel request
+CollectMode=inactive-or-failed
+
+[Service]
+Type=exec
+DynamicUser=yes
+User=brainlite-journal
+SupplementaryGroups=systemd-journal
+StandardInput=null
+StandardOutput=socket
+StandardError=journal
+ExecStart=/usr/bin/journalctl --system --quiet --no-pager --priority=warning --lines=50 \
+    --output=json --output-fields=MESSAGE,PRIORITY,_SYSTEMD_UNIT,UNIT \
+    -u brainlite.service -u brainlite-worker.service -u brainlite-panel.service \
+    -u brainlite-backup.service -u brainlite-doctor.service -u brainlite-push.service \
+    -u brainlite-backup.timer -u brainlite-doctor.timer -u brainlite-push.timer \
+    -u brainlite-panel-journal.socket
+RuntimeMaxSec=10
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+PrivateNetwork=true
+CapabilityBoundingSet=

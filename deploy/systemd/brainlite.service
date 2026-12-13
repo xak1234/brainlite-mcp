@@ -1,0 +1,25 @@
+[Unit]
+Description=brainlite MCP server
+After=network.target postgresql@17-main.service
+Wants=postgresql@17-main.service
+
+[Service]
+Type=exec
+User=brainlite
+Group=brainlite
+WorkingDirectory=/srv/brainlite/app
+EnvironmentFile=/etc/brainlite.env
+UMask=0077
+StandardOutput=journal
+StandardError=journal
+NoNewPrivileges=true
+ProtectSystem=strict
+PrivateTmp=true
+ExecStart=/srv/brainlite/venv/bin/uvicorn brainlite.app:app --host 127.0.0.1 --port 3005 --workers 1 --no-access-log --no-proxy-headers --timeout-graceful-shutdown 10
+Restart=on-failure
+RestartSec=2
+MemoryMax=1G
+ReadWritePaths=/srv/brainlite/repos
+
+[Install]
+WantedBy=multi-user.target

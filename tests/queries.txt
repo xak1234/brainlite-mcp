@@ -1,0 +1,20 @@
+markdown timeline
+local model performance
+search latency
+restore a backup
+service health checks
+embedding model
+deployment notes
+application packaging
+server configuration
+PostgreSQL vector index
+worker job queue
+game build
+source control
+remote connector
+git commit
+hybrid search
+disk space
+offline model inference
+systemd timer
+project decisions

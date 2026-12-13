@@ -1,0 +1,4 @@
+#!/srv/brainlite/venv/bin/python
+from brainlite.cli import main
+
+raise SystemExit(main())

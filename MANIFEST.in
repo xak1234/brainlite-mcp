@@ -1,0 +1,9 @@
+include brainlite.toml requirements.lock requirements-dev.lock
+recursive-include migrations *.sql
+include examples/retrieval.json deploy/brainlite-usage-journal docs/operations.md
+include CHANGELOG.md CONTRIBUTING.md SECURITY.md requirements-build.lock install.sh
+recursive-include deploy *.rules *.service *.timer *.socket
+include tests/full-suite tests/queries.txt
+recursive-include tests *.py
+recursive-include tests/corpus *.md .gitattributes
+include scripts/readme_size.py

@@ -1,0 +1,12 @@
+[Unit]
+Description=Sample brainlite storage, health and use every fifteen minutes
+Wants=brainlite-usage-journal.socket
+After=brainlite-usage-journal.socket
+
+[Timer]
+OnCalendar=*-*-* *:00/15:00
+AccuracySec=1s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,4 @@
+---
+---
+
+Body after empty frontmatter
