@@ -1,6 +1,6 @@
 # Security
 
-Please report a vulnerability privately through GitHub: on this repository's **Security** tab, choose **Report a vulnerability**. Don't open a public issue for a security problem.
+Use [the private reporting form on GitHub](https://github.com/xak1234/brainlite-mcp/security/advisories/new) to report a vulnerability. Keep security reports out of public issues.
 
 Include the version or commit, what an attacker can do, and the steps to reproduce. You should get a reply within a week.
 

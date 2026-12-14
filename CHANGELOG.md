@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Updated the build tools to setuptools 84.2.1 and wheel 0.48.0. The installer now verifies the pinned packaging wheel alongside them.
+- Pinned the CI actions to reviewed commits and added dependency checks before the database-free tests.
+
 ## 1.1.0 — 13 December 2026
 
 First public release.

@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools==68.1.2", "wheel==0.42.0"]
+requires = ["setuptools==84.2.1", "wheel==0.48.0", "packaging==26.4"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -9,7 +9,8 @@ description = "A self-hosted Markdown knowledge store with hybrid search and MCP
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 authors = [{name = "Frankee"}]
-license = {file = "LICENSE"}
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = [
     "annotated-doc==0.0.7",
     "annotated-types==0.8.0",

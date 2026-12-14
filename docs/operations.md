@@ -182,8 +182,10 @@ The unit tests that need no database run anywhere:
 
 ```sh
 python3.12 -m venv .venv
-.venv/bin/pip install --require-hashes -r requirements.lock -r requirements-dev.lock
-.venv/bin/pip install --no-deps -e .
+.venv/bin/pip install --require-hashes --only-binary=:all: \
+    -r requirements.lock -r requirements-build.lock -r requirements-dev.lock
+.venv/bin/pip install --no-deps --no-build-isolation -e .
+.venv/bin/pip check
 .venv/bin/python -m pytest tests/test_config.py tests/test_markdown.py tests/test_reports.py tests/test_retrieval.py
 ```
 

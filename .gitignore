@@ -4,6 +4,11 @@ __pycache__/
 .ruff_cache/
 *.pyc
 *.env
+.env.*
+!.env.example
+*.token
+/tokens/
+.venv/
 
 # Local verification inputs and operational records.
 docs/fixtures/
