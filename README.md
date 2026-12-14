@@ -4,6 +4,10 @@ brainlite is a self-hosted knowledge store for AI agents. It keeps your pages, l
 
 It is for one owner running their own Linux server who wants their agents (Claude, ChatGPT, coding agents, scripts) to share a durable memory they control. Pages are plain Markdown in a Git repository per source, so the data stays readable without brainlite.
 
+[![The brainlite Health tab shows all 10 checks passing, 100% embedding coverage and no jobs waiting.](docs/images/brainlite-health.webp)](docs/images/brainlite-health.webp)
+
+*The [owner panel](docs/operations.md#owner-panel) shows the latest health checks, backup age and any writes waiting to reach Git.*
+
 ## What you need
 
 - **Linux x86-64 with systemd.** Ubuntu 24.04 is tested; WSL2 with systemd works.
