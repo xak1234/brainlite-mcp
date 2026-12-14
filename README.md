@@ -1,6 +1,6 @@
 # brainlite
 
-brainlite is a small, self-hosted knowledge store for AI agents. It keeps your pages, links and facts in PostgreSQL and Git, serves them over MCP, and searches them with keywords and local embeddings. It has 27 tools, no cloud AI, and no background magic.
+brainlite is a self-hosted knowledge store for AI agents. It keeps your pages, links and facts in PostgreSQL and Git, serves them over MCP, and searches them with keywords and local embeddings. It has 27 tools, no cloud AI, and no background magic. Since November 2026 it has been the full-time memory for its author's agents, replacing GBrain on the same data at the same address.
 
 It is for one owner running their own Linux server who wants their agents (Claude, ChatGPT, coding agents, scripts) to share a durable memory they control. Pages are plain Markdown in a Git repository per source, so the data stays readable without brainlite.
 
@@ -176,6 +176,19 @@ brainlite has been the only knowledge store for its author's agents since 25 Nov
 | Nightly backups | one checked archive a night, about 0.9 GB |
 
 The one failed doctor run, on 28 November, came from the host: an automatic package upgrade restarted PostgreSQL during the nightly backup. Upgrades were moved after the backup, as the [operations guide](docs/operations.md#services-and-timers) recommends. Since then the API and worker have come back on their own after host reboots and automatic upgrades.
+
+### Reliability compared with GBrain
+
+GBrain and brainlite ran on the same server with the same data, so their records compare directly. The figures come from the author's incident notes. They cover GBrain's last six weeks and brainlite's first 19 days.
+
+| | GBrain, 14 Oct – 24 Nov 2026 | brainlite, 25 Nov – 13 Dec 2026 |
+| --- | --- | --- |
+| Outages | One of about 10 hours (29 Oct). An automatic upgrade left the server in a crash loop of about 4,100 restarts. | None after the first night. On the first night, a leftover firewall rule for another app capped the port at five connections, and some requests failed until it was removed 86 minutes after go-live. |
+| Separate hands-on repairs | 12: failed upgrades, schema mismatches, failed writes, dead background jobs, and a two-day repair with background work paused. | 1 after the first night (28 Nov): an operating-system upgrade restarted PostgreSQL during the backup. |
+| Local code patches needed to run | 41 | None. It runs this repository unchanged. |
+| Daily health check | 31 checks not OK on its last day (24 Nov), none failing. | Passed every day from 29 Nov to 12 Dec, with no manual fix. |
+
+GBrain does more than brainlite: automatic fact extraction, atoms, skills and self-upgrades. Much of its upkeep came from those features. Leaving them out is a large part of why brainlite needs so little attention.
 
 <!-- release-size -->
 The shipped `brainlite` package contains 6,582 physical lines of Python and registers 27 MCP tools. The line count includes comments and blank lines.
