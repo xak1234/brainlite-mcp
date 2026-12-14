@@ -12,20 +12,34 @@ jobs:
   test:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check new commit messages for private session links
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          shellcheck .githooks/pre-push
+          sh .githooks/pre-push --range "$BASE_SHA" HEAD
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - name: Install locked dependencies
         run: |
           python -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: \
-            -r requirements.lock -r requirements-dev.lock -r requirements-build.lock
-          python -m pip install --disable-pip-version-check --no-deps --no-build-isolation -e .
+            -r requirements.lock -r requirements-build.lock
+          python -m pip install --disable-pip-version-check --no-deps --no-build-isolation --check-build-dependencies -e .
+          python -m pip check
+      - name: Build with only the installer dependencies
+        run: python -m pip wheel --disable-pip-version-check --no-deps --no-build-isolation --check-build-dependencies -w dist .
+      - name: Install test dependencies
+        run: |
+          python -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: -r requirements-dev.lock
+          python -m pip check
       - name: Compile
         run: python -m compileall -q brainlite tests scripts
       - name: Unit tests that need no database
         run: |
           python -m pytest -q tests/test_config.py tests/test_markdown.py tests/test_reports.py \
             tests/test_retrieval.py tests/test_metrics.py tests/test_panel_views.py tests/test_export.py
-      - name: Build
-        run: python -m pip wheel --disable-pip-version-check --no-deps --no-build-isolation -w dist .

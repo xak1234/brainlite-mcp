@@ -1,0 +1,30 @@
+#!/bin/sh
+# Use as a pre-push hook, or pass --range BASE HEAD in CI.
+set -eu
+
+check_commits() {
+    match=$(git rev-list --max-count=1 --extended-regexp --regexp-ignore-case \
+        --grep='^[[:space:]]*Claude-Session:|claude[.]ai/code/session_' "$@")
+    if [ -n "$match" ]; then
+        printf 'Remove the private session link from commit %s before sharing.\n' "$match" >&2
+        exit 1
+    fi
+}
+
+if [ "${1-}" = '--range' ]; then
+    check_commits "${2:?missing base}..${3:?missing head}"
+    exit 0
+fi
+
+cr=$(printf '\r')
+while read -r local_ref local_oid _ remote_oid; do
+    remote_oid=${remote_oid%"$cr"}
+    if [ "$local_ref" = '(delete)' ]; then
+        continue
+    fi
+    case "$remote_oid" in
+        *[!0]*) check_commits "$remote_oid..$local_oid" ;;
+        # A new branch has no old tip. Exclude commits already on this remote.
+        *) check_commits "$local_oid" --not --remotes="$1" ;;
+    esac
+done
