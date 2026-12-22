@@ -51,6 +51,10 @@ def _login_headers(redirect: SplitResult) -> dict[str, str]:
     # may become a CSP source. Opaque callbacks have no origin to add.
     if redirect.scheme and re.fullmatch(r"(?:[a-z0-9.-]+|\[[0-9a-f:.]+\])(?::[0-9]+)?", authority):
         headers["Content-Security-Policy"] += f" {redirect.scheme}://{authority}"
+        # Browsers apply form-action to every redirect after the POST. Relays such as
+        # Google's oauth-redirect host forward the code on to another https origin.
+        if redirect.scheme == "https":
+            headers["Content-Security-Policy"] += " https:"
     return headers
 
 

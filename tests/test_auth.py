@@ -112,6 +112,8 @@ def login_page(response: httpx2.Response, status: int, origin: str | None = None
             "login page lost its cache or frame protection")
     policy = [part.strip() for part in response.headers.get("content-security-policy", "").split(";")]
     action = "form-action 'self'" + (" " + origin if origin else "")
+    if origin and origin.startswith("https://"):
+        action += " https:"
     require(policy.count(action) == 1 and sum(p.startswith("form-action ") for p in policy) == 1
             and "default-src 'none'" in policy and "style-src 'unsafe-inline'" in policy,
             "unexpected login content security policy")
